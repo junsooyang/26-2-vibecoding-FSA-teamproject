@@ -102,6 +102,32 @@ describe('로그인 보호', () => {
     expect(a.json).toEqual(b.json)
   })
 
+  it('같은 IP 에서 가입을 너무 많이 하면 막힌다(429), 형식이 틀린 요청은 세지 않는다', async () => {
+    process.env.REGISTER_LIMIT_PER_HOUR = '2'
+    try {
+      const reg = (username: string) =>
+        call('POST', '/auth/register', null, { username, name: '가입', password: 'secret1234' })
+      expect((await call('POST', '/auth/register', null, { username: '!', name: 'x', password: 'secret1234' })).status).toBe(400)
+      expect((await reg('sec_reg1')).status).toBe(201)
+      expect((await reg('sec_reg2')).status).toBe(201)
+      const blocked = await reg('sec_reg3')
+      expect(blocked.status).toBe(429)
+      expect(blocked.json.error).toMatch(/너무 많/)
+    } finally {
+      delete process.env.REGISTER_LIMIT_PER_HOUR
+    }
+    // 제한을 끄면 다시 가입된다 (다른 테스트에 영향 없음)
+    expect((await call('POST', '/auth/register', null, { username: 'sec_reg4', name: '가입', password: 'secret1234' })).status).toBe(201)
+  })
+
+  it('API 응답에 기본 보안 헤더가 붙는다', async () => {
+    const r = await fetch(`${servers.api}/health`)
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(r.headers.get('x-frame-options')).toBe('DENY')
+    expect(r.headers.get('content-security-policy')).toContain("default-src 'none'")
+    expect(r.headers.get('x-powered-by')).toBeNull()
+  })
+
   it('같은 비밀키라도 다른 알고리즘(HS512)으로 서명한 토큰은 거절한다', async () => {
     const jwt = nodeRequire('jsonwebtoken')
     const forged = jwt.sign({ sub: 1, username: 'x', name: 'x' }, 'test-secret', { algorithm: 'HS512' })

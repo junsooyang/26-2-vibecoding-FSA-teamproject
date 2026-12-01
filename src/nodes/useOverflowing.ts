@@ -15,9 +15,15 @@ export function useOverflowing<T extends HTMLElement>() {
     check()
     const ro = new ResizeObserver(check)
     ro.observe(el)
-    // 안쪽 내용 크기가 바뀌어도 다시 확인
-    for (const child of Array.from(el.children)) ro.observe(child)
-    const mo = new MutationObserver(check)
+    // 안쪽 내용 크기가 바뀌어도 다시 확인 (나중에 생긴 칸도 지켜본다)
+    const watchChildren = () => {
+      for (const child of Array.from(el.children)) ro.observe(child)
+    }
+    watchChildren()
+    const mo = new MutationObserver(() => {
+      watchChildren()
+      check()
+    })
     mo.observe(el, { childList: true, subtree: true, characterData: true })
     return () => {
       ro.disconnect()

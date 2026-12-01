@@ -61,10 +61,18 @@ export function createApp() {
   app.set('trust proxy', trustProxySetting())
   app.use(cors(corsOptions()))
   // 기본 보안 헤더 (API 응답용)
+  const isProd = process.env.NODE_ENV === 'production'
+  if (isProd && !process.env.CORS_ORIGIN) {
+    console.warn('[api] CORS_ORIGIN 이 비어 있어 모든 사이트에서 API 를 부를 수 있어요. 프론트 주소를 넣으세요.')
+  }
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Referrer-Policy', 'no-referrer')
+    // API 는 JSON·파일만 돌려준다 → 혹시 브라우저가 열어도 스크립트·외부 자원을 실행하지 않게
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")
+    // 배포(https)에서는 다음부터 항상 https 로만 접속하게
+    if (isProd) res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains')
     next()
   })
   // 개인 공간 파일(data URL)은 커질 수 있어 이 경로만 큰 본문을 허용하고, 로그인한 사용자만 보낼 수 있게 한다.

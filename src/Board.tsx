@@ -857,6 +857,23 @@ function BoardInner({ room, roomName, user, username, onLeave }: BoardProps) {
   // 캔버스를 벗어나면 커서 제거
   const handleMouseLeave = useCallback(() => setCursor(null), [setCursor])
 
+  // 연결선을 긋는 중인지: 그동안은 보드 어디서나 같은 "잘 보이는 십자 커서"를 쓴다
+  // (지나가는 곳마다 손 모양·얇은 십자로 바뀌며 흐려지거나 사라져 보이던 문제)
+  const [connecting, setConnecting] = useState(false)
+  const handleConnectStart = useCallback(() => setConnecting(true), [])
+  const handleConnectEnd = useCallback(() => setConnecting(false), [])
+  // 창 밖에서 마우스를 놓는 경우 등 onConnectEnd 가 오지 않아도 풀리게
+  useEffect(() => {
+    if (!connecting) return
+    const stop = () => setConnecting(false)
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('blur', stop)
+    }
+  }, [connecting])
+
   // --- 드래그해서 합치기(연결) ---
   // 드래그 중: 다른 노드 위에 겹치면 그 노드를 드롭 대상으로 표시
   const handleNodeDrag: OnNodeDrag<BoardNode> = useCallback(
@@ -1145,6 +1162,7 @@ function BoardInner({ room, roomName, user, username, onLeave }: BoardProps) {
       style={
         { width: '100vw', height: '100vh', '--toolbar-h': `${toolbarH}px` } as React.CSSProperties
       }
+      className={connecting ? 'board-root connecting' : 'board-root'}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
     >
@@ -1701,6 +1719,8 @@ function BoardInner({ room, roomName, user, username, onLeave }: BoardProps) {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onConnectStart={handleConnectStart}
+        onConnectEnd={handleConnectEnd}
         onNodeDoubleClick={handleNodeDoubleClick}
         onNodeDrag={handleNodeDrag}
         onNodeDragStop={handleNodeDragStop}

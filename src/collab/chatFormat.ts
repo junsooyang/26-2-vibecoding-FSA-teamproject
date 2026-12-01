@@ -1,5 +1,34 @@
 import type { ChatMessage, ChatReplyRef } from './yjs'
 
+/**
+ * 공유 문서에서 읽은 채팅 메시지를 정해진 모양으로 맞춘다. 쓸 수 없으면 null.
+ * 보드 문서는 멤버 누구나 직접 고칠 수 있어서, text 가 숫자이거나 author 가 없는 메시지가
+ * 들어오면 검색·날짜 계산에서 오류가 나 채팅 창 전체가 깨질 수 있다.
+ */
+export function sanitizeChatMessage(raw: unknown): ChatMessage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  if (typeof m.id !== 'string' || !m.id) return null
+  if (typeof m.text !== 'string') return null
+  const at = Number(m.at)
+  if (!Number.isFinite(at)) return null
+  const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
+  const out: ChatMessage = {
+    id: m.id,
+    author: str(m.author, '(이름 없음)'),
+    authorUsername: str(m.authorUsername),
+    color: str(m.color, '#6b7280'),
+    text: m.text,
+    at,
+  }
+  if (typeof m.editedAt === 'number' && Number.isFinite(m.editedAt)) out.editedAt = m.editedAt
+  const r = m.replyTo as Record<string, unknown> | undefined
+  if (r && typeof r === 'object' && typeof r.id === 'string') {
+    out.replyTo = { id: r.id, author: str(r.author, '(이름 없음)'), text: str(r.text) }
+  }
+  return out
+}
+
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 
 /** 같은 날인지 비교하는 키 (내 컴퓨터 시간대 기준) */
@@ -59,20 +88,17 @@ export function searchChat(messages: ChatMessage[], query: string): ChatMessage[
 export function splitByQuery(text: string, query: string): { text: string; hit: boolean }[] {
   const q = query.trim()
   if (!q) return [{ text, hit: false }]
-  const lower = text.toLowerCase()
-  const needle = q.toLowerCase()
+  // 원문 위치 그대로 찾는다 (소문자로 바꾼 글의 위치를 쓰면 길이가 바뀌는 글자에서 강조가 어긋난다)
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
   const parts: { text: string; hit: boolean }[] = []
   let i = 0
-  while (i < text.length) {
-    const at = lower.indexOf(needle, i)
-    if (at === -1) {
-      parts.push({ text: text.slice(i), hit: false })
-      break
-    }
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0
     if (at > i) parts.push({ text: text.slice(i, at), hit: false })
-    parts.push({ text: text.slice(at, at + needle.length), hit: true })
-    i = at + needle.length
+    parts.push({ text: m[0], hit: true })
+    i = at + m[0].length
   }
+  if (i < text.length || parts.length === 0) parts.push({ text: text.slice(i), hit: false })
   return parts
 }
 

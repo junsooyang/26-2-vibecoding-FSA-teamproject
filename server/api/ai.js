@@ -143,11 +143,6 @@ router.post(
     if (validated.error) {
       return res.status(400).json({ error: validated.error })
     }
-    if (!checkAndRecordAiQuota(req.user.id)) {
-      return res
-        .status(429)
-        .json({ error: 'AI 작업 분해 요청이 너무 많아요. 잠시 뒤에 다시 시도하세요.' })
-    }
 
     // 고른 모델을 지금 쓸 수 있는지 먼저 확인 (키가 없는 모델을 억지로 보내도 호출하지 않는다)
     let chosen
@@ -159,6 +154,14 @@ router.post(
       return res
         .status(502)
         .json({ error: 'AI 서비스에서 세부 작업을 생성하지 못했습니다. 설정이나 네트워크를 확인하세요.' })
+    }
+
+    // 사용자별 횟수 제한은 외부 AI 를 실제로 부를 때만 센다
+    // (거절된 요청이나 기본 단계 추천으로 횟수를 다 써 버리지 않게)
+    if (chosen.provider !== 'rule' && !checkAndRecordAiQuota(req.user.id)) {
+      return res
+        .status(429)
+        .json({ error: 'AI 작업 분해 요청이 너무 많아요. 잠시 뒤에 다시 시도하세요.' })
     }
 
     try {

@@ -3,6 +3,7 @@ import {
   formatChatDate,
   formatChatDateTime,
   makeReplyRef,
+  sanitizeChatMessage,
   searchChat,
   splitByQuery,
   withDateDividers,
@@ -64,6 +65,39 @@ describe('채팅 검색', () => {
       { text: 'x', hit: true },
     ])
     expect(splitByQuery('abc', '')).toEqual([{ text: 'abc', hit: false }])
+  })
+})
+
+describe('공유 문서의 깨진 채팅 메시지 걸러내기', () => {
+  it('필수 값이 없거나 형식이 틀리면 버리고, 빠진 이름·색은 기본값으로 채운다', () => {
+    expect(sanitizeChatMessage(null)).toBeNull()
+    expect(sanitizeChatMessage({ id: 'a', text: 123, at: 1 })).toBeNull()
+    expect(sanitizeChatMessage({ id: 'a', text: 'hi', at: 'x' })).toBeNull()
+    expect(sanitizeChatMessage({ text: 'hi', at: 1 })).toBeNull()
+    expect(sanitizeChatMessage({ id: 'a', text: 'hi', at: 1, replyTo: { id: 'b', text: 5 } })).toEqual({
+      id: 'a',
+      author: '(이름 없음)',
+      authorUsername: '',
+      color: '#6b7280',
+      text: 'hi',
+      at: 1,
+      replyTo: { id: 'b', author: '(이름 없음)', text: '' },
+    })
+  })
+
+  it('걸러낸 목록은 검색·날짜 구분선에서 오류가 나지 않는다', () => {
+    const list = [{ id: 'a', text: 'ok', at: Date.now() }, { id: 'b', text: 1 }]
+      .map(sanitizeChatMessage)
+      .filter((m): m is ChatMessage => m !== null)
+    expect(() => searchChat(list, '이름')).not.toThrow()
+    expect(withDateDividers(list)).toHaveLength(1)
+  })
+
+  it('검색 강조는 특수문자를 글자 그대로 찾는다', () => {
+    expect(splitByQuery('a.b(c)', '(c)')).toEqual([
+      { text: 'a.b', hit: false },
+      { text: '(c)', hit: true },
+    ])
   })
 })
 

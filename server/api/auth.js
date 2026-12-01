@@ -43,10 +43,51 @@ function recordLoginFail(key) {
   const rec = loginFails.get(key)
   if (!rec || now - rec.first > LOGIN_WINDOW_MS) loginFails.set(key, { count: 1, first: now })
   else rec.count++
-  // 오래된 기록이 쌓이지 않도록 가끔 정리
+  // 오래된 기록이 쌓이지 않도록 가끔 정리하고, 그래도 많으면 오래된 것부터 지운다
   if (loginFails.size > 10000) {
     for (const [k, v] of loginFails) if (now - v.first > LOGIN_WINDOW_MS) loginFails.delete(k)
+    capMap(loginFails)
   }
+}
+
+// 기록이 끝없이 늘지 않게 상한을 둔다 (아이디를 바꿔 가며 틀려도 메모리·CPU 를 쓰지 못하게)
+const FAIL_MAP_MAX = 20000
+function capMap(map) {
+  if (map.size <= FAIL_MAP_MAX) return
+  // Map 은 넣은 순서를 기억하므로 가장 오래된 것부터 지운다
+  const extra = map.size - FAIL_MAP_MAX
+  let i = 0
+  for (const k of map.keys()) {
+    if (i++ >= extra) break
+    map.delete(k)
+  }
+}
+
+// 회원가입 제한: 같은 IP 에서 1시간에 REGISTER_LIMIT_PER_HOUR 번까지 (기본 20).
+// 비밀번호 해싱은 CPU 를 많이 써서, 끝없이 가입시키면 서버가 느려지고 계정마다 AI 사용량을 따로 받아 갈 수 있다.
+// 자동 테스트는 한 IP(127.0.0.1)로 많이 가입하므로, 테스트 중에는 값을 따로 정했을 때만 켠다.
+const REGISTER_WINDOW_MS = 60 * 60 * 1000
+const registerHits = new Map() // ip -> { count, first }
+function registerLimit() {
+  const raw = process.env.REGISTER_LIMIT_PER_HOUR
+  if (raw === undefined || raw === '') return process.env.VITEST ? 0 : 20
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 ? n : 20
+}
+function takeRegisterSlot(ip) {
+  const limit = registerLimit()
+  if (limit === 0) return true
+  const now = Date.now()
+  const rec = registerHits.get(ip)
+  if (!rec || now - rec.first > REGISTER_WINDOW_MS) {
+    registerHits.delete(ip)
+    registerHits.set(ip, { count: 1, first: now })
+    capMap(registerHits)
+    return true
+  }
+  if (rec.count >= limit) return false
+  rec.count++
+  return true
 }
 
 // 없는 아이디로 로그인해도 비밀번호 비교 시간을 들여, 응답 시간으로 아이디 존재 여부가 드러나지 않게 한다.
@@ -115,6 +156,12 @@ router.post(
     }
     if (await findByUsername(username)) {
       return res.status(409).json({ error: '이미 사용 중인 아이디입니다.' })
+    }
+    // 형식이 맞는 가입 요청만 센다 (오타로 거절된 요청은 세지 않음)
+    if (!takeRegisterSlot(req.ip)) {
+      return res
+        .status(429)
+        .json({ error: '가입 요청이 너무 많아요. 잠시 뒤에 다시 시도하세요.' })
     }
 
     const hash = await bcrypt.hash(password, 10)

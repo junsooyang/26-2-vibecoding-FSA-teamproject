@@ -54,6 +54,7 @@ import {
 } from './activity'
 import type * as Y from 'yjs'
 import { advanceRead, type ChatRead } from './chatReads'
+import { sanitizeChatMessage } from './chatFormat'
 
 /** 'HH:MM' 형식만 받는다. 형식이 아니면 빈 값 (시간 없는 일정) */
 function normalizeTime(time: string | undefined): string {
@@ -163,11 +164,13 @@ export function useCollabBoard(
           .map((p) => ({ ...p, deadline: typeof p.deadline === 'number' ? p.deadline : 0 }))
           .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
       )
+    // 공유 문서는 멤버 누구나 직접 고칠 수 있으므로, 모양이 틀린 메시지는 걸러서 채팅 화면이 깨지지 않게 한다
     const syncChat = () =>
       setChat(
         handle.chat
           .toArray()
-          .filter((m): m is ChatMessage => !!m && typeof (m as ChatMessage).id === 'string'),
+          .map(sanitizeChatMessage)
+          .filter((m): m is ChatMessage => m !== null),
       )
     const syncCalendar = () =>
       setCalendar(

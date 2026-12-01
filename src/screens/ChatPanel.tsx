@@ -195,6 +195,8 @@ export default function ChatPanel({
               autoFocus
               onChange={(e) => setEditingText(e.target.value)}
               onKeyDown={(e) => {
+                // 한글 조합 중 Enter 는 글자 확정용 → 저장하지 않는다 (마지막 글자가 빠지거나 두 번 들어가던 문제)
+                if (e.nativeEvent.isComposing) return
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
                   saveEdit()
@@ -282,7 +284,8 @@ export default function ChatPanel({
       aria-label="채팅"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || editingId) return
+        // 한글 조합 중 Esc 는 조합 취소용 → 창·답장·검색을 닫지 않는다
+        if (e.key !== 'Escape' || editingId || e.nativeEvent.isComposing) return
         // Esc: 답장 취소 → 검색 닫기 → 창 닫기 순서
         if (replyTo) setReplyTo(null)
         else if (searchOpen) closeSearch()
@@ -295,24 +298,36 @@ export default function ChatPanel({
         onDoubleClick={floating.reset}
         title={floating.narrow ? undefined : '끌어서 옮기기 · 더블클릭하면 처음 자리로'}
       >
-        <div>
+        <div className="chat-head-title">
           <h3>💬 채팅</h3>
-          <p className="side-sub">
+          <p className="side-sub" title={`${roomName} · 접속 ${peerCount}명`}>
             {roomName} · 접속 {peerCount}명
           </p>
         </div>
+        {/* 창을 좁히면 글자는 숨기고 아이콘만 남긴다 (CSS 컨테이너 쿼리) */}
         <div className="chat-head-actions">
           <button
             type="button"
-            className={searchOpen ? 'ghost chat-search-toggle active' : 'ghost chat-search-toggle'}
+            className={searchOpen ? 'ghost chat-head-btn chat-search-toggle active' : 'ghost chat-head-btn chat-search-toggle'}
             onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
             aria-pressed={searchOpen}
+            aria-label="대화 기록 검색"
             title="대화 기록 검색"
           >
-            🔍 검색
+            <span aria-hidden="true">🔍</span>
+            <span className="chat-head-btn-label">검색</span>
           </button>
-          <button type="button" className="ghost" onClick={onClose}>
-            닫기
+          <button
+            type="button"
+            className="ghost chat-head-btn"
+            onClick={onClose}
+            aria-label="채팅 닫기"
+            title="닫기 (Esc)"
+          >
+            <span className="chat-head-btn-icon" aria-hidden="true">
+              ✕
+            </span>
+            <span className="chat-head-btn-label">닫기</span>
           </button>
         </div>
       </div>
